@@ -5,7 +5,8 @@
 
  -- localisation du stockage
  select serverproperty('InstanceDefaultDataPath')    as data_path,
-       serverproperty('InstanceDefaultLogPath')      as log_path
+       serverproperty('InstanceDefaultLogPath')      as log_path,
+	   serverproperty('InstanceDefaultBackupPath') as backup_path 
 ;
 
 -- liste des fichiers
@@ -85,4 +86,109 @@ join sys.indexes i on i.object_id = t.object_id
 ;
 
 
+exec sp_spaceused; --db
+exec sp_spaceused 'movie'; -- table + tous ses ses indexes
+
+-- fichiers de journalisations des transactions
+-- niveau de récuperation (recovery model)
+select 
+	database_id, name,
+	state, state_desc,
+	recovery_model, 
+	recovery_model_desc
+from sys.databases;
+
+select concat('/backup/dmovie_full_', format(getdate(), 'yyyyMMdd'), '.bak');
+
+-- backup de la partie data + logs de la duree de sauvegarde
+declare @backup_path nvarchar(255) = concat('/backup/dmovie_full_', format(getdate(), 'yyyyMMdd'), '.bak');
+select @backup_path as backup_path;
+backup database dbmovie
+to disk = @backup_path
+with compression, checksum, init, stats=5;
+go
+
+-- backup (+ purge des logs)
+declare @backup_path nvarchar(255) = concat('/backup/dmovie_log_', format(getdate(), 'yyyyMMdd'), '.bak');
+select @backup_path as backup_path;
+backup log dbmovie
+to disk = @backup_path
+with compression, checksum, init, stats=5;
+go
+
+
+-- liste des backups
+select *
+from msdb.dbo.backupset
+;
+
+select * from sys.database_files; 
+
+-- voir l'etat de reutilisation de fichier log : NOTHING, LOG_BACKUP
+select 
+	database_id, name,
+	state, state_desc,
+	recovery_model, recovery_model_desc,
+	log_reuse_wait, log_reuse_wait_desc
+from sys.databases;
+
+-- voir le pourcentage d'utilisation des fichiers logs
+dbcc sqlperf(logspace); -- retombé à 4%
+
+-- ajout de données
+
+dbcc sqlperf(logspace); -- log de 70MB => 135MB avec 60% occupé
+
+-- status des VLF (Virtual Log Files) 
+-- 1 VLF = 1 bloc de transaction avec un first_lsn, un last_lsn, un vlf_sequence_number
+select * 
+from sys.dm_db_log_info(db_id('dbmovie'))
+-- where vlf_status = 2
+; 
+-- derniere ligne : seq 58, first LSN : 0000003A:00000010:0001
+
+-- revoir l'etat de reuse : passé à LOG_BACKUP
+select 
+	database_id, name,
+	state, state_desc,
+	recovery_model, recovery_model_desc,
+	log_reuse_wait, log_reuse_wait_desc
+from sys.databases;
+
+-- SSMS
+-- * Base => propriétés => général => dernières dates backup data et backup log
+-- * Base => (clic droit) taches => restaurer
+
+-- ajouter 10 films Rambo
+select top 1 [Current LSN] from sys.fn_dblog(null, null) order by [Current LSN] desc;
+-- 0000003A:00005050:000A
+
+select * 
+from sys.dm_db_log_info(db_id('dbmovie'));
+checkpoint; -- forcer une synchro des journaux dans un VLF du fichier LOG
+select * 
+from sys.dm_db_log_info(db_id('dbmovie'));
+
+-- stats plus precises sur le VLF courant
+select * 
+from sys.dm_db_log_stats(db_id('dbmovie'));
+
+-- backup journee suivante (simulée)
+declare @backup_path nvarchar(255) = concat('/backup/dmovie_full_', format(getdate(), 'yyyyMMdd'), '_bis.bak');
+select @backup_path as backup_path;
+backup database dbmovie
+to disk = @backup_path
+with compression, checksum, init, stats=5;
+go
+
+-- backup (+ purge des logs)
+declare @backup_path nvarchar(255) = concat('/backup/dmovie_log_', format(getdate(), 'yyyyMMdd'), '_bis.bak');
+select @backup_path as backup_path;
+backup log dbmovie
+to disk = @backup_path
+with compression, checksum, init, stats=5;
+go
+
+dbcc sqlperf(logspace);
+select * from sys.dm_db_log_info(db_id('dbmovie'));
 
