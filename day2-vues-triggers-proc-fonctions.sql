@@ -20,6 +20,7 @@ select
 	m.title,
 	m.year,
 	m.duration,
+	m.director_id,
 	p.name as director_name
 from movie m
 left join person p on p.id = m.director_id; -- left join: certains films n'ont pas (encore) de realisateur connu
@@ -43,7 +44,7 @@ go
 
 -- Films de l'annee courante et de l'annee precedente
 create or alter view movie_latest as
-select id, title, year, duration
+select id, title, year, duration, director_id
 from movie
 where year in (year(getdate()), year(getdate()) - 1);
 go
