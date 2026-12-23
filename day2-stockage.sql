@@ -192,3 +192,32 @@ go
 dbcc sqlperf(logspace);
 select * from sys.dm_db_log_info(db_id('dbmovie'));
 
+-- récupérer de l'espace de logs
+dbcc shrinkfile(dbmovie_log, 64);
+dbcc sqlperf(logspace);
+
+-- aussi possible sur un fichier de data si bcp de fragmentation
+exec sp_spaceused; -- data prend 25MB
+dbcc shrinkfile(dbmovie, 32); -- à chaud avec 1 peu de contention
+exec sp_spaceused;
+
+-- toute la base
+dbcc shrinkdatabase(dbmovie, 10);  -- en pourcentage
+exec sp_spaceused;
+
+-- backup journee suivante (simulée)
+declare @backup_path nvarchar(255) = concat('/backup/dmovie_full_', format(getdate(), 'yyyyMMdd'), '_ter.bak');
+select @backup_path as backup_path;
+backup database dbmovie
+to disk = @backup_path
+with compression, checksum, init, stats=5;
+go
+
+-- backup (+ purge des logs)
+declare @backup_path nvarchar(255) = concat('/backup/dmovie_log_', format(getdate(), 'yyyyMMdd'), '_ter.bak');
+select @backup_path as backup_path;
+backup log dbmovie
+to disk = @backup_path
+with compression, checksum, init, stats=5;
+go
+
